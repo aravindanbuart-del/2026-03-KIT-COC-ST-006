@@ -1,0 +1,271 @@
+import numpy as np
+import pandas as pd
+import random
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import matplotlib.pyplot as plt
+
+# -----------------------------
+# Plot Font Configuration
+# -----------------------------
+plt.rcParams['font.family'] = 'Times New Roman'
+plt.rcParams['font.weight'] = 'bold'
+
+title_font = 22
+label_font = 20
+tick_font = 18
+legend_font = 16
+
+# -----------------------------
+# Warehouse Environment
+# -----------------------------
+class WarehouseEnv:
+
+    def __init__(self):
+
+        self.stock = random.randint(50,150)
+        self.demand = random.randint(20,80)
+        self.shipping_cost = random.uniform(5,20)
+        self.lead_time = random.randint(1,5)
+
+    def get_state(self):
+
+        return np.array([
+            self.stock,
+            self.demand,
+            self.shipping_cost,
+            self.lead_time
+        ], dtype=np.float32)
+
+    def step(self, action):
+
+        reward = 0
+
+        if action == 0:
+            self.stock += 10
+            reward = 5
+
+        elif action == 1:
+            self.stock -= 10
+            reward = 3
+
+        elif action == 2:
+            reward = 8
+
+        shipping_time = self.lead_time + random.uniform(0.5,1.5)
+
+        stock_utilization = min(self.demand/self.stock,1)
+
+        cost = self.shipping_cost * shipping_time
+
+        fulfilment = min(self.stock/self.demand,1)
+
+        stockout = 1 if self.stock < self.demand else 0
+
+        next_state = self.get_state()
+
+        return next_state, reward, shipping_time, stock_utilization, cost, fulfilment, stockout
+
+
+# -----------------------------
+# DQN Network
+# -----------------------------
+class DQN(nn.Module):
+
+    def __init__(self):
+
+        super(DQN,self).__init__()
+
+        self.fc1 = nn.Linear(4,64)
+        self.fc2 = nn.Linear(64,64)
+        self.fc3 = nn.Linear(64,3)
+
+    def forward(self,x):
+
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        return self.fc3(x)
+
+
+# -----------------------------
+# Training
+# -----------------------------
+env = WarehouseEnv()
+model = DQN()
+optimizer = optim.Adam(model.parameters(),lr=0.001)
+loss_fn = nn.MSELoss()
+
+episodes = 200
+
+rewards=[]
+policy_loss=[]
+value_loss=[]
+
+shipping_times=[]
+stock_util=[]
+costs=[]
+fulfilments=[]
+stockouts=[]
+inventory_levels=[]
+demands=[]
+actual_orders=[]
+transport_cost_trend=[]
+
+for episode in range(episodes):
+
+    state = torch.tensor(env.get_state())
+
+    q_values = model(state)
+
+    action = torch.argmax(q_values).item()
+
+    next_state, reward, ship, util, cost, fulfil, stockout = env.step(action)
+
+    target = q_values.clone().detach()
+
+    target[action] = reward
+
+    loss = loss_fn(q_values,target)
+
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+
+    rewards.append(reward)
+    policy_loss.append(loss.item())
+    value_loss.append(loss.item())
+
+    shipping_times.append(ship)
+    stock_util.append(util)
+    costs.append(cost)
+    fulfilments.append(fulfil)
+
+    stockouts.append(stockout)
+    inventory_levels.append(env.stock)
+    demands.append(env.demand)
+    actual_orders.append(random.randint(20,80))
+    transport_cost_trend.append(cost)
+
+
+# -----------------------------
+# New Metrics
+# -----------------------------
+convergence_time = np.argmin(policy_loss)
+policy_improvement_rate = np.gradient(rewards)
+
+# -----------------------------
+# Save Metrics
+# -----------------------------
+metrics = pd.DataFrame({
+
+    "Reward":rewards,
+    "Policy Loss":policy_loss,
+    "Value Loss":value_loss,
+    "Shipping Time":shipping_times,
+    "Stock Utilization":stock_util,
+    "Cost":costs,
+    "Order Fulfilment":fulfilments,
+    "Stockout":stockouts,
+    "Inventory Level":inventory_levels,
+    "Demand":demands,
+    "Actual Orders":actual_orders,
+    "Transportation Cost":transport_cost_trend
+
+})
+
+metrics.to_csv("warehouse_metrics.csv",index=False)
+
+
+# -----------------------------
+# Graph Function
+# -----------------------------
+def save_plot(x,y,title,xlabel,ylabel,color,filename):
+
+    plt.figure(figsize=(10,6))
+
+    plt.plot(x,y,color=color,label=title)
+
+    plt.title(title,fontsize=22,fontweight='bold')
+    plt.xlabel(xlabel,fontsize=20,fontweight='bold')
+    plt.ylabel(ylabel,fontsize=20,fontweight='bold')
+
+    plt.xticks(fontsize=18,fontweight='bold')
+    plt.yticks(fontsize=18,fontweight='bold')
+
+    plt.legend(fontsize=16)
+
+    plt.savefig(filename)
+    plt.close()
+
+
+episodes_range = range(episodes)
+
+# -----------------------------
+# Existing Graphs
+# -----------------------------
+save_plot(episodes_range,rewards,"Reward vs Episode","Episode","Reward","purple","reward_vs_episode.png")
+save_plot(episodes_range,policy_loss,"Loss Curve","Episode","Loss","red","loss_curve.png")
+
+# -----------------------------
+# Graph 1 – Inventory Level Over Time
+# -----------------------------
+save_plot(episodes_range,inventory_levels,"Inventory Level Over Time","Episode","Inventory Level","blue","inventory_level.png")
+
+# -----------------------------
+# Graph 2 – Stockout Frequency
+# -----------------------------
+save_plot(episodes_range,stockouts,"Stockout Frequency Chart","Episode","Stockout","orange","stockout_frequency.png")
+
+# -----------------------------
+# Graph 3 – Order Fulfillment Rate
+# -----------------------------
+save_plot(episodes_range,fulfilments,"Order Fulfillment Rate Trend","Episode","Fulfillment Rate","green","order_fulfillment_trend.png")
+
+# -----------------------------
+# Graph 4 – Delivery Time Distribution
+# -----------------------------
+save_plot(episodes_range,shipping_times,"Delivery Time Distribution","Episode","Delivery Time","brown","delivery_time_distribution.png")
+
+# -----------------------------
+# Graph 5 – Transportation Cost Trend
+# -----------------------------
+save_plot(episodes_range,transport_cost_trend,"Transportation Cost Trend","Episode","Cost","black","transport_cost_trend.png")
+
+# -----------------------------
+# Graph 7 – Reward vs Episode
+# -----------------------------
+save_plot(episodes_range,rewards,"Reward vs Episode","Episode","Reward","magenta","reward_episode.png")
+
+# -----------------------------
+# Graph 8 – Loss Curve
+# -----------------------------
+save_plot(episodes_range,policy_loss,"Loss Curve","Episode","Loss","cyan","loss_curve_training.png")
+
+# -----------------------------
+# Graph 9 – Warehouse Utilization
+# -----------------------------
+save_plot(episodes_range,stock_util,"Warehouse Utilization","Episode","Utilization","darkgreen","warehouse_utilization.png")
+
+# -----------------------------
+# Graph 10 – Demand vs Actual Orders
+# -----------------------------
+plt.figure(figsize=(10,6))
+
+plt.plot(episodes_range,demands,label="Demand",color="red")
+plt.plot(episodes_range,actual_orders,label="Actual Orders",color="blue")
+
+plt.title("Demand vs Actual Orders",fontsize=22,fontweight='bold')
+plt.xlabel("Episode",fontsize=20,fontweight='bold')
+plt.ylabel("Orders",fontsize=20,fontweight='bold')
+
+plt.xticks(fontsize=18,fontweight='bold')
+plt.yticks(fontsize=18,fontweight='bold')
+
+plt.legend(fontsize=16)
+
+plt.savefig("demand_vs_actual_orders.png")
+plt.close()
+
+
+print("All Metrics and Graphs Saved Successfully")
